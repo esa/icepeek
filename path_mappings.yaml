@@ -1,0 +1,4 @@
+mappings:
+  # XpEpochSpectrum: generated on the Gaia archive system, served from local mount
+  - origin: "file:/data/gaia/cu9/DR4/release/v2/Spectroscopy/XpEpochSpectrum/"
+    replacement: "file:///Users/eutrilla/datasets/XpEpochSpectrum/"

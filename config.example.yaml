@@ -1,0 +1,77 @@
+# Optional: a single server-wide {prefix} path segment, e.g.:
+#   GET /v1/mywarehouse/namespaces/...
+# The REST spec marks {prefix} "required: true" but its own description
+# calls it "an optional prefix in the path" — not every client handles a
+# mandatory path segment well, so it's omitted by default (routes become
+# GET /v1/namespaces/...). When set, it's forced via GET /v1/config's
+# `overrides.prefix` so compliant clients (e.g. PyIceberg) include it
+# automatically.
+# prefix: mywarehouse
+
+catalogs:
+  # Each catalog name maps to {namespace} in REST URLs — every table inside
+  # a catalog's directory tree (regardless of subfolder depth) belongs to
+  # that one flat namespace:
+  #   GET /v1/namespaces/{catalog_name}/tables
+  #   GET /v1/namespaces/{catalog_name}/tables/{table}
+  - name: my_catalog
+    base_path: /path/to/data
+    # When true, every directory under base_path that contains a
+    # metadata/*.metadata.json file is registered as a table, named after
+    # its leaf directory. Subfolders are just for organizing files on disk —
+    # they no longer create namespace levels. Two different subfolders
+    # producing the same leaf table name is a collision: that catalog fails
+    # to load (logged, does not affect other catalogs).
+    autoload: true
+    # Explicit table list — takes priority over autoloaded entries.
+    tables:
+      - name: orders
+        # Optional: path relative to base_path. Defaults to <name>.
+        path: sales/orders
+      - name: products
+
+  - name: analytics
+    base_path: /mnt/lake/analytics
+    autoload: true
+    tables: []
+    # indexed_columns controls which numeric fields get a SQL index for fast pruning.
+    # Omit (or set to null) to index all numeric fields — best for interactive queries.
+    # Set to [] for no indexes — lowest memory, full-table-scan at query time (~15 ms
+    # per 400k files, still much faster than re-reading Avro).
+    # Set to a field list to index only the fields that appear in typical filters:
+    # indexed_columns: [source_id, ra, dec]
+    indexed_columns: null
+
+# Manifest store: each catalog gets its own SQLite database.
+# mode: memory  — default, in-process, rebuilt on every start
+# mode: file    — persisted to <dir>/<catalog_name>_<yyyymmdd_hhmmss>.db,
+#                 survives restarts. If a file already exists for a catalog,
+#                 Avro ingestion is skipped and the most recent one is reused;
+#                 otherwise a new timestamped file is built from Avro.
+store:
+  mode: memory
+  # dir: ./store   # only used when mode: file; created automatically if missing
+
+# Optional: path to a YAML file that remaps data file path prefixes.
+# Applied at ingest time so stored paths (and their sizes in the DB) already
+# reflect the replacement. Relative paths are resolved from this file's directory.
+# path_mappings_file: path_mappings.yaml
+
+# Optional: inline path mappings (merged with path_mappings_file if both are set).
+# path_mappings:
+#   - origin: "s3://prod-bucket/warehouse/"
+#     replacement: "file:///mnt/warehouse/"
+
+# Column names that are candidates for the non-overlapping bounds optimisation.
+# At ingest time, for each table that has one of these columns, the server checks
+# whether the per-file bounds are actually non-overlapping.  If confirmed, eq()
+# filters on that column use a MAX subquery (O log N) instead of a range scan
+# (O N/2), giving ~100-750× speedup on large tables regardless of query value.
+# The defaults cover common astronomical sort/partition keys.
+# non_overlapping_candidates: [source_id, observation_id]
+
+# Every N seconds, config.yaml is re-parsed and every catalog's Iceberg metadata
+# is re-scanned; any catalog whose table list or a table's version no longer
+# matches what's loaded is rebuilt in the background and swapped in — no restart
+# needed. Default 60. Set to 0 to disable hot-reload entirely.
+# hot_reload_interval_seconds: 60
